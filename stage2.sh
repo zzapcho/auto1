@@ -89,7 +89,37 @@ WS="$HOME/.openclaw/workspace"
 LAB="$HOME/auto1"
 [[ $(hostname -s) == auto1 && $(id -un) == agent ]]
 sudo -n true
+# SSH readiness is not Gateway readiness. Establish the persistent user
+# manager before touching config, then perform writes with Gateway stopped.
+sudo loginctl enable-linger agent
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+for i in $(seq 1 60); do
+  if systemctl --user show-environment >/dev/null 2>&1; then break; fi
+  [[ $i != 60 ]] || { echo "User systemd unavailable"; exit 1; }
+  sleep 2
+done
+systemctl --user enable openclaw-gateway.service
 openclaw config validate
+restore_gateway(){
+  rc=$?
+  trap - EXIT
+  if [[ $rc != 0 ]]; then
+    echo "Configuration step failed; trying to restore Gateway service"
+    systemctl --user start openclaw-gateway.service || true
+  fi
+  exit "$rc"
+}
+trap restore_gateway EXIT
+systemctl --user stop openclaw-gateway.service
+for i in $(seq 1 60); do
+  state=$(systemctl --user show -p ActiveState --value openclaw-gateway.service)
+  if [[ $state == inactive || $state == failed ]] &&
+     ! nc -z -w 1 127.0.0.1 18789; then break; fi
+  [[ $i != 60 ]] || { echo "Gateway did not stop"; exit 1; }
+  sleep 2
+done
+echo "Gateway stopped; applying offline configuration"
 # Keep the existing authentication, HTTPS origins, model and execution approval policy.
 # Do not change Codex sandbox, sudo, or host network settings.
 # Do not start a scheduled model loop before explicit operator approval.
@@ -160,8 +190,7 @@ sudo loginctl enable-linger agent
 sudo install -d -m 0755 /etc/systemd/system/user@1000.service.d
 printf '[Service]\nTimeoutStopSec=330\n' | sudo tee /etc/systemd/system/user@1000.service.d/zz-auto1-stop-timeout.conf >/dev/null
 sudo systemctl daemon-reload
-systemctl --user enable openclaw-gateway.service
-openclaw gateway restart
+systemctl --user enable --now openclaw-gateway.service
 # Avoid printing config/auth tokens in persistent logs.
 for i in $(seq 1 60); do
   if systemctl --user is-active --quiet openclaw-gateway.service &&
@@ -172,6 +201,7 @@ for i in $(seq 1 60); do
   [[ $i != 60 ]] || exit 1
   sleep 2
 done
+trap - EXIT
 GUEST
 backup after
 step "Final host and guest checks"
