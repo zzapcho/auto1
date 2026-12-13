@@ -29,7 +29,8 @@ step "Host packages (no reboot, no host network reconfiguration)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get -y -o Dpkg::Options::=--force-confold upgrade
-apt-get install -y qemu-kvm qemu-utils libvirt-daemon-system libvirt-clients virtinst cloud-image-utils nftables curl ca-certificates ubuntu-keyring gpgv openssh-client
+# Ubuntu 26.04 has multiple providers of the virtual qemu-kvm package.
+apt-get install -y qemu-system-x86 qemu-utils libvirt-daemon-system libvirt-clients virtinst cloud-image-utils nftables curl ca-certificates ubuntu-keyring gpgv openssh-client
 systemctl start libvirtd.service
 V list --all
 install -d -m 0700 "$STATE"
