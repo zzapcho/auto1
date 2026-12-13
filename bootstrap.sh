@@ -250,12 +250,19 @@ if [[ ! -f "$IMG/baseline.qcow2" ]]; then
   V dumpxml "$VM" > "$STATE/domain.xml"
   V start "$VM"
 fi
+step "Final guest SSH check"
+ready=0
+for i in $(seq 1 60); do
+  if /usr/local/bin/auto1-ssh true </dev/null >/dev/null 2>&1; then ready=1; break; fi
+  sleep 3
+done
+[[ $ready -eq 1 ]] || die "Guest not reachable after backup"
 step "READY TO LAUNCH"
 nft list table inet auto1_guard
 V dominfo "$VM"
 echo "Agent not started. No provider credentials configured."
 echo "Enter guest: sudo auto1-ssh"
-echo 'In guest: export PATH="$HOME/.openclaw/bin:$PATH"; openclaw onboard'
+echo 'In guest: export PATH="$HOME/.openclaw/bin:$PATH"; openclaw onboard --workspace "$HOME/.openclaw/workspace"'
 echo "Emergency stop (host): sudo virsh -c qemu:///system destroy auto1"
 echo "Host reboot may be required after updates; VM does not autostart."
 echo "Log: /var/log/auto1/bootstrap.log"
