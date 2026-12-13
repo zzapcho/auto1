@@ -26,7 +26,7 @@ nft list table inet auto1_web >/dev/null
 systemctl is-active --quiet auto1-firewall.service
 systemctl is-active --quiet auto1-web.service
 systemctl is-enabled --quiet auto1-web.service
-S 'test "$(hostname -s)" = auto1; test -f "$HOME/.openclaw/openclaw.json"; test -f "$HOME/auto1/RULES.md"'
+S 'set -e; test "$(hostname -s)" = auto1; test -f "$HOME/.openclaw/openclaw.json"; test -f "$HOME/auto1/RULES.md"'
 install -d -m 0700 "$BACKUP"
 resume=0
 cleanup(){
@@ -178,7 +178,7 @@ step "Final host and guest checks"
 systemctl is-active --quiet auto1-web.service
 nft list table inet auto1_guard >/dev/null
 nft list table inet auto1_web >/dev/null
-S 'export PATH="$HOME/.openclaw/bin:$PATH"; openclaw config validate; systemctl --user is-active --quiet openclaw-gateway.service || exit 1; for i in $(seq 1 60); do curl -fsS --max-time 3 -o /dev/null http://127.0.0.1:18789/ && exit 0; sleep 2; done; exit 1'
+S 'set -e; export PATH="$HOME/.openclaw/bin:$PATH"; openclaw config validate; for i in $(seq 1 60); do if systemctl --user is-active --quiet openclaw-gateway.service && curl -fsS --max-time 3 -o /dev/null http://127.0.0.1:18789/; then exit 0; fi; sleep 2; done; exit 1'
 # Keep the bootstrap's manual VM startup policy, including after DEV reboot.
 echo "STAGE 2 COMPLETE. Business remains inactive; scheduled inference disabled."
 echo "Private backups contain credentials: $BACKUP (root only; never upload)."
