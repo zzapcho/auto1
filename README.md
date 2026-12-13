@@ -4,7 +4,7 @@ Minimal bootstrap for a dedicated Ubuntu amd64 development host. The installer p
 ## Install
 Run on the Ubuntu host, not on your Windows PC or inside the guest:
 ```bash
-curl -fL https://raw.githubusercontent.com/zzapcho/auto1/e64dd410825bc41230a8bf3e1e6750950567ca73/bootstrap.sh -o bootstrap.sh
+curl -fL https://raw.githubusercontent.com/zzapcho/auto1/e8940c778baf4aa9a6782c1e93e34637d158733c/bootstrap.sh -o bootstrap.sh
 bash -n bootstrap.sh
 less bootstrap.sh
 sudo bash bootstrap.sh
