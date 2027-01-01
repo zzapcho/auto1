@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CAKE boot repair: preserves original domain, disks, broker, credentials and queue.
 set -Eeuo pipefail
-export LC_ALL=C
+export LC_ALL=C LANGUAGE=C
 umask 077
 die(){ echo "ERROR: $*" >&2; exit 1; }
 say(){ printf '\n==> %s\n' "$*"; }
@@ -28,11 +28,16 @@ for f in "$DIR/root-repair.qcow2" "$DIR/seed-repair.iso"; do [[ ! -e $f ]] || di
 systemctl is-active --quiet cake-broker || die "Broker inactive."
 systemctl is-active --quiet cake-guard || die "Isolation service inactive."
 nft list table inet cake_guard >/dev/null || die "Isolation firewall missing."
-v net-info "$NET" | grep -Eq '^Active:[[:space:]]+yes' || die "Isolated network inactive."
+
 v net-dumpxml "$NET" | python3 -c 'import xml.etree.ElementTree as E,sys; r=E.parse(sys.stdin).getroot(); assert r.find("forward") is None and r.find("bridge").get("name")=="virbr-cake" and any(x.get("address")=="10.231.82.1" for x in r.findall("ip"))' || die "Unexpected network definition."
 v dumpxml "$VM" --inactive | python3 -c 'import xml.etree.ElementTree as E,sys; r=E.parse(sys.stdin).getroot(); d=r.findall("./devices/interface"); assert len(d)==1 and d[0].find("mac").get("address")=="52:54:00:ca:82:10" and d[0].find("source").get("network")=="cake-isolated"; assert any(x.get("file")=="/var/lib/libvirt/images/cake-agent/root.qcow2" for x in r.findall("./devices/disk/source"))' || die "VM does not match bootstrap layout."
 status=$(ctl status)
 initial=$(python3 -c 'import json,sys; s=json.load(sys.stdin); assert s.get("api_configured") and s.get("provider")=="codex"; assert "guest_last_poll_age_s" in s and s["guest_last_poll_age_s"] is None; assert not any(j["status"]=="running" for j in s["jobs"]); assert str(s["paused"]) in ("0","1"); print(s["paused"])' <<<"$status") || die "Unexpected state or worker already reached broker; no repair performed."
+if ! v net-list --name | grep -Fx "$NET" >/dev/null; then
+ say "Starting the existing isolated network (validated XML, firewall remains active)"
+ v net-start "$NET" || die "Could not start isolated network."
+fi
+v net-list --name | grep -Fx "$NET" >/dev/null || die "Isolated network not active."
 say "Checking cached Debian image"
 (cd "$DIR"; sha512sum -c --strict verified.sha512)
 [[ $(df --output=avail -B1 "$DIR" | tail -1) -gt 10737418240 ]] || die "Need at least 10 GiB free."
@@ -66,18 +71,20 @@ mv -n "$TMP/seed.iso" "$DIR/seed-repair.iso"
 say "Pausing queue for the repair"
 ctl pause >/dev/null
 ctl status | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["guest_last_poll_age_s"] is None and not any(j["status"]=="running" for j in s["jobs"])' || die "Worker state changed; queue remains paused."
-was_auto=$(v dominfo "$VM" | awk '/^Autostart:/{print $2}')
+was_auto=0
+if v list --all --autostart --name | grep -Fx "$VM" >/dev/null; then was_auto=1; fi
+is_running(){ v list --name | grep -Fx "$1" >/dev/null; }
 v autostart "$VM" --disable
-if [[ $(v domstate "$VM") != "shut off" ]]; then
+if is_running "$VM"; then
  v shutdown "$VM" || true
- for i in {1..20}; do [[ $(v domstate "$VM") == "shut off" ]] && break; sleep 1; done
- if [[ $(v domstate "$VM") != "shut off" ]]; then
+ for i in {1..20}; do ! is_running "$VM" && break; sleep 1; done
+ if is_running "$VM"; then
   echo "Original guest did not shut down; power off its VM only (disk retained)."
   v destroy "$VM"
  fi
 fi
 if ! v domrename "$VM" "$OLD"; then
- [[ $was_auto != enable ]] || v autostart "$VM"
+ [[ $was_auto != 1 ]] || v autostart "$VM"
  v start "$VM" || true
  die "Could not preserve original definition; queue remains paused."
 fi
